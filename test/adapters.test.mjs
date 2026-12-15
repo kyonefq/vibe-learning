@@ -227,3 +227,32 @@ test('dsh adapter: parses headless jsonl tool_call + text + final', async () => 
   assert.deepEqual(deltas, ['DSH 回答']);
   assert.deepEqual(statuses, ['在网上搜「DSH headless」']);
 });
+
+test('dsh adapter: auto-selects headless profile that has required provider plugin', () => {
+  const fakeDsh = path.join(tmpDir, 'fake-dsh-home');
+  fs.mkdirSync(path.join(fakeDsh, 'profiles', 'headless'), { recursive: true });
+  fs.mkdirSync(path.join(fakeDsh, 'profiles', 'worker'), { recursive: true });
+  fs.mkdirSync(path.join(fakeDsh, 'profiles', 'web'), { recursive: true });
+
+  fs.writeFileSync(path.join(fakeDsh, 'profiles', 'headless', 'package.json'), JSON.stringify({
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] } },
+  }));
+  fs.writeFileSync(path.join(fakeDsh, 'profiles', 'worker', 'package.json'), JSON.stringify({
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-connect-workbuddy'] } },
+  }));
+  fs.writeFileSync(path.join(fakeDsh, 'profiles', 'web', 'cordis.patch.yml'), [
+    '- id: agent-default-model',
+    '  config:',
+    '    provider: workbuddy-global',
+    '    model: hy4flash-free',
+    '- id: dsh-connect-workbuddy',
+    '  name: dsh-connect-workbuddy',
+    '  config:',
+    '    providers:',
+    '      workbuddy-global: {}',
+  ].join('\n'));
+
+  const picked = dsh.pickHeadlessProfile({ env: { DSH_HOME: fakeDsh } });
+  assert.equal(picked, 'worker');
+  assert.equal(dsh.findProviderPluginPackage('workbuddy-global', fakeDsh), 'dsh-connect-workbuddy');
+});

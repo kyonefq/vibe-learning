@@ -21,6 +21,7 @@ description: >-
    - OpenCode → `--agent opencode`
    - WorkBuddy / CodeBuddy → `--agent workbuddy`（也支持 `--agent codebuddy`）
    - DeepSeek Harness (DSH) → `--agent dsh`（模型若含厂商前缀可传 `--model provider/model`）
+     - **DSH 渠道插件启动前自检**：`adapters/dsh.mjs` 会自动扫描 `$DSH_HOME/profiles/` 选用已装对应渠道插件的无头 profile；若你当前对话使用的是第三方模型渠道插件（装在 `web` profile 中），且本机没有任何带 `@deepseek-ai/dsh-headless` 的 profile 安装该插件，先在启动服务前执行一次 `dsh plugin --profile headless add <插件包名>` 补齐，再拉起 `serve.mjs`（只需补装一次，不要在网页问答中途安装）。
 
 2. **跟随当前对话的真实模型（严禁编造模型名）**：
    - 如果你能明确读到当前对话正在使用的**真实模型 ID**（例如来自运行时环境变量、会话配置或明确上下文），在启动命令中传入 `--model <真实模型ID>`（以及可选 `--effort <强度>`）。
