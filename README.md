@@ -24,7 +24,8 @@
 3. **三端跨平台（Windows / macOS / Linux）**：
    - 统一平台层 `platform.mjs`（三端打开浏览器、Windows 隐藏黑框后台运行、进程树清理、防 Windows 文件锁重命名重试、三端自动挂载 Skill）。
    - 提供 `install.sh`（macOS / Linux）与 `install.ps1`（Windows PowerShell）一键安装脚本，以及 GitHub Actions 三端矩阵 CI。
-4. **顺手修复社区已知问题**：
+4. **顺手修复原版与社区已知问题**：
+   - **修复 SVG `<use href="#id">` 图形空白 Bug**：原版 `DOMPurify` 默认配置会删掉 `<use>` 标签，导致模型用 `<defs>` + `<use>` 复用图形时画布出现大片空白；现安全放行内部 `#id` 引用（仍拦截外部链接）。
    - Claude Code 适配器改用 `--setting-sources ''` 替代已废弃的 `--safe-mode`。
 
 ---
@@ -45,7 +46,17 @@
 
 ## 安装与使用
 
-### 方式一：一键安装并自动挂载 Skill
+### 方式一：直接添加为 Skill（最推荐，Win / Mac / Linux 通用，需 Node.js >= 18）
+
+本项目零第三方 npm 依赖、`SKILL.md` 就在根目录，可直接通过通用 `skills` 命令一键安装到你正在使用的 Agent（Claude Code / Antigravity / Codex / Gemini CLI / OpenCode）：
+
+```bash
+npx skills add kyonefq/vibe-learning -g
+```
+
+> Windows 若在 PowerShell 中连 GitHub 超时，先临时设置本机代理（如 `$env:HTTPS_PROXY="http://127.0.0.1:7890"`）或开启 TUN 模式后再执行。
+
+### 方式二：一键脚本安装（适合尚未安装 Node.js 的环境）
 
 **macOS / Linux：**
 ```bash
@@ -59,7 +70,7 @@ irm https://raw.githubusercontent.com/kyonefq/vibe-learning/main/install.ps1 | i
 
 安装脚本会自动检查 Node.js（低于 18 会下载独立便携版，不动系统），并将本仓库挂载到本机已存在的 Agent `skills/` 目录中。
 
-### 方式二：手动克隆挂载（Node.js >= 18）
+### 方式三：手动克隆挂载（Node.js >= 18）
 
 ```bash
 git clone https://github.com/kyonefq/vibe-learning.git ~/.vibe-learning/skill
