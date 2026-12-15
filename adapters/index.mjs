@@ -2,9 +2,12 @@
 import { ROOT, loadConfig, getAgentConfig } from '../config.mjs';
 import * as claude from './claude.mjs';
 import * as agy from './agy.mjs';
+import * as codex from './codex.mjs';
+import * as gemini from './gemini.mjs';
+import * as opencode from './opencode.mjs';
 
 // 优先级顺序：未显式指定时，优先 claude 保持原版兼容，其次自动选择本机已安装的 CLI
-const ADAPTERS = [claude, agy];
+const ADAPTERS = [claude, agy, codex, gemini, opencode];
 const BY_ID = new Map(ADAPTERS.map((a) => [a.id, a]));
 
 export function listAdapters(root = ROOT, env = process.env) {
@@ -48,10 +51,10 @@ export function getActiveAdapterInfo(root = ROOT, env = process.env) {
   }
 }
 
-export function startAgent({ prompt, cwd, tools, root = ROOT, onDelta = () => {}, onStatus = () => {} }) {
+export function startAgent({ prompt, cwd, tools, root = ROOT, env = process.env, onDelta = () => {}, onStatus = () => {} }) {
   let resolved;
   try {
-    resolved = resolveAdapter(root);
+    resolved = resolveAdapter(root, env);
   } catch (e) {
     return {
       done: Promise.resolve({ error: 'no_cli', message: e.message, text: '' }),

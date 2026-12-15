@@ -29,7 +29,9 @@ const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
 const CODE_FILES = [
   'serve.mjs', 'render.mjs', 'config.mjs',
-  'adapters/index.mjs', 'adapters/common.mjs', 'adapters/claude.mjs', 'adapters/agy.mjs',
+  'adapters/index.mjs', 'adapters/common.mjs',
+  'adapters/claude.mjs', 'adapters/agy.mjs',
+  'adapters/codex.mjs', 'adapters/gemini.mjs', 'adapters/opencode.mjs',
 ];
 const CODE = String(Math.max(...CODE_FILES.map((f) => {
   try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; }

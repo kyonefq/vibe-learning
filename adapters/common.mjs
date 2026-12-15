@@ -51,8 +51,19 @@ export function killProcessTree(child) {
   }
 }
 
-// Windows 下启动 .cmd / .bat 包装脚本时需要 shell: true
+// Windows 下启动 .cmd / .bat 包装脚本时需要 shell: true，并隐藏黑色控制台窗口
 export function spawnOptions(bin, cwd, env) {
   const needShell = process.platform === 'win32' && /\.(cmd|bat)$/i.test(bin);
-  return { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], ...(needShell ? { shell: true } : {}) };
+  return { cwd, env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], ...(needShell ? { shell: true } : {}) };
+}
+
+// 为不支持独立 --system-prompt 的 CLI 拼接系统指令与权限约束
+export function wrapPromptWithScope(prompt, { agentLabel, tools, readAnywhere }) {
+  const hasTools = tools === 'learn' || tools === 'research';
+  const scopeNote = !hasTools
+    ? '\n\n本次不要调用任何工具，直接按要求输出。'
+    : (!readAnywhere ? narrowScopeNote(agentLabel) : '') + (tools === 'learn'
+      ? '\n\n只能往当前目录的 files/ 里保存文件，不要修改 topic.json 或 data/，不要执行终端命令。'
+      : '\n\n本次只需调研并输出 JSON，不要修改或创建任何文件，不要执行终端命令。');
+  return SYSTEM_PROMPT + scopeNote + '\n\n' + prompt;
 }
