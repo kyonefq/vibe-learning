@@ -12,11 +12,11 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
 import { ROOT, PORT } from './config.mjs';
 import { startAgent, getActiveAdapterInfo, listAdapters } from './adapters/index.mjs';
+import { openBrowser, spawnDetached, stopProcess, renameSyncWithRetry, renameAsyncWithRetry } from './platform.mjs';
 
 const HOST = '127.0.0.1';
 const BASE = `http://${HOST}:${PORT}`;
@@ -28,7 +28,7 @@ const APP = 'vibe-learning';
 const OLD_APPS = ['visual-learning'];
 // 服务自己的代码改过，打开时就重启服务
 const CODE_FILES = [
-  'serve.mjs', 'render.mjs', 'config.mjs',
+  'serve.mjs', 'render.mjs', 'config.mjs', 'platform.mjs',
   'adapters/index.mjs', 'adapters/common.mjs',
   'adapters/claude.mjs', 'adapters/agy.mjs',
   'adapters/codex.mjs', 'adapters/gemini.mjs', 'adapters/opencode.mjs',
@@ -78,7 +78,7 @@ async function open(slug) {
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log] }).unref();
+    spawnDetached(process.execPath, [SELF, 'run'], log);
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -89,7 +89,7 @@ async function open(slug) {
     }
   }
   const url = BASE + '/' + (slug ? slug + '/' : '');
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+  if (!process.env.VIBE_LEARNING_NO_OPEN) openBrowser(url);
   console.log(`Vibe Learning：${url}`);
 }
 
@@ -99,7 +99,7 @@ async function stop(quiet) {
     if (!quiet) console.log('服务没在运行。');
     return;
   }
-  try { process.kill(st.pid); } catch { /* 已经退出 */ }
+  stopProcess(st.pid);
   for (let i = 0; i < 30 && (await status()); i++) await sleep(100);
   if (!quiet) console.log('服务已关闭。');
 }
@@ -196,7 +196,7 @@ async function handle(req, res) {
       if (fs.existsSync(f)) {
         const to = path.join(ROOT, '_deleted', slug + '-备注', path.relative(data, f));
         fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.renameSync(f, to);
+        await renameAsyncWithRetry(f, to);
       }
       return json(res, 200, { ok: true });
     }
@@ -270,7 +270,7 @@ async function newTopic(req, res) {
 // 首页卡片上的「删除」：整个项目挪进数据目录的 _deleted/<日期时间>-<项目>/，首页就不列了；
 // 删错了，把它挪回数据目录、去掉前面的日期时间就回来了。还在给它开题、回答的 AI 先停掉。
 // 课程的一集不在这里删：它是照一门课的笔记做出来的，首页上也是一门课一张卡片
-function deleteTopic(res, slug) {
+async function deleteTopic(res, slug) {
   slug = String(slug ?? '');
   const dir = path.join(ROOT, slug);
   if (!SLUG.test(slug) || !fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
@@ -281,7 +281,7 @@ function deleteTopic(res, slug) {
   const stamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const to = path.join(ROOT, '_deleted', stamp + '-' + slug);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.renameSync(dir, to);
+  await renameAsyncWithRetry(dir, to);
   console.log(new Date().toISOString(), '删了项目', slug, '→', path.relative(ROOT, to));
   return json(res, 200, { ok: true });
 }
@@ -349,7 +349,7 @@ function writeJson(f, v) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n');
-  fs.renameSync(tmp, f);
+  renameSyncWithRetry(tmp, f);
 }
 
 function listCol(data, col, orderBy) {

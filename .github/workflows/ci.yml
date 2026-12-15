@@ -1,0 +1,40 @@
+name: Cross-Platform CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Syntax check all .mjs modules
+        shell: bash
+        run: |
+          for f in serve.mjs render.mjs config.mjs platform.mjs setup.mjs adapters/*.mjs test/*.test.mjs; do
+            node --check "$f"
+          done
+
+      - name: Shell script syntax check (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: bash -n install.sh
+
+      - name: Run unit & cross-platform server tests
+        run: npm test
