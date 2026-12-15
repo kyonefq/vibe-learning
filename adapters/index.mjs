@@ -5,9 +5,17 @@ import * as agy from './agy.mjs';
 import * as codex from './codex.mjs';
 import * as gemini from './gemini.mjs';
 import * as opencode from './opencode.mjs';
+import * as workbuddy from './workbuddy.mjs';
+import * as dsh from './dsh.mjs';
 
-const ADAPTERS = [claude, agy, codex, gemini, opencode];
-const BY_ID = new Map(ADAPTERS.map((a) => [a.id, a]));
+const ADAPTERS = [claude, agy, codex, gemini, opencode, workbuddy, dsh];
+const BY_ID = new Map();
+for (const a of ADAPTERS) {
+  BY_ID.set(a.id, a);
+  if (Array.isArray(a.aliases)) {
+    for (const alias of a.aliases) BY_ID.set(alias, a);
+  }
+}
 
 export function listAdapters({ root = BASE_HOME, env = process.env } = {}) {
   const config = loadConfig({ root, env });
@@ -19,7 +27,7 @@ export function listAdapters({ root = BASE_HOME, env = process.env } = {}) {
 }
 
 export function resolveRuntime({ env = process.env, overrides = {} } = {}) {
-  // 1. 先确定 Agent ID（--agent > 环境变量 > 自动检测本机已安装 CLI）
+  // 1. 先确定 Agent ID（--agent > 环境变量 > 自动检测本机已安装 CLI；支持别名如 codebuddy -> workbuddy）
   const requested = String(overrides.agent || env.VIBE_LEARNING_AGENT || env.VIBE_LEARNING_BACKEND || '').trim().toLowerCase();
   let adapter = null;
   if (requested) {

@@ -9,6 +9,9 @@ import * as agy from '../adapters/agy.mjs';
 import * as codex from '../adapters/codex.mjs';
 import * as gemini from '../adapters/gemini.mjs';
 import * as opencode from '../adapters/opencode.mjs';
+import * as workbuddy from '../adapters/workbuddy.mjs';
+import * as dsh from '../adapters/dsh.mjs';
+import { resolveRuntime } from '../adapters/index.mjs';
 
 function makeMockCli(dir, name, lines, { exitCode = 0, stderr = '' } = {}) {
   const scriptPath = path.join(dir, `${name}.mjs`);
@@ -169,4 +172,87 @@ test('error classification: detects auth error cleanly', async () => {
   }).done;
 
   assert.equal(res.error, 'session_expired');
+});
+
+test('workbuddy adapter: parses codebuddy stream-json + supports codebuddy alias', async () => {
+  const rt = resolveRuntime({ env: {}, overrides: { agent: 'codebuddy' } });
+  assert.equal(rt.info.id, 'workbuddy');
+
+  const bin = makeMockCli(tmpDir, 'mock-codebuddy', [
+    { type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: 'README.md' } }] } },
+    { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '一步' } } },
+    { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: '到位' } } },
+    { type: 'result', subtype: 'success', is_error: false, result: '一步到位' },
+  ]);
+  const deltas = [];
+  const statuses = [];
+  const res = await workbuddy.start({
+    prompt: 'hello',
+    cwd: tmpDir,
+    tools: 'learn',
+    agentCfg: { bin },
+    onDelta: (d) => deltas.push(d),
+    onStatus: (s) => statuses.push(s),
+  }).done;
+
+  assert.equal(res.error, undefined);
+  assert.equal(res.text, '一步到位');
+  assert.equal(res.agent, 'workbuddy');
+  assert.deepEqual(deltas, ['一步', '到位']);
+  assert.deepEqual(statuses, ['在读 README.md']);
+});
+
+test('dsh adapter: parses headless jsonl tool_call + text + final', async () => {
+  const bin = makeMockCli(tmpDir, 'mock-dsh', [
+    { type: 'session', sessionId: 'session-test', cwd: tmpDir },
+    { type: 'tool_call', callId: 'c1', tool: 'web_search', input: { query: 'DSH headless' } },
+    { type: 'text', text: 'DSH 回答' },
+    { type: 'final', sessionId: 'session-test', reason: 'stop', text: 'DSH 回答' },
+  ]);
+  const deltas = [];
+  const statuses = [];
+  const res = await dsh.start({
+    prompt: 'hello',
+    cwd: tmpDir,
+    tools: 'learn',
+    agentCfg: { bin, model: 'workbuddy-global/deepseek-v4.1-flash' },
+    onDelta: (d) => deltas.push(d),
+    onStatus: (s) => statuses.push(s),
+  }).done;
+
+  assert.equal(res.error, undefined);
+  assert.equal(res.text, 'DSH 回答');
+  assert.equal(res.agent, 'dsh');
+  assert.equal(res.model, 'workbuddy-global/deepseek-v4.1-flash');
+  assert.deepEqual(deltas, ['DSH 回答']);
+  assert.deepEqual(statuses, ['在网上搜「DSH headless」']);
+});
+
+test('dsh adapter: auto-selects headless profile that has required provider plugin', () => {
+  const fakeDsh = path.join(tmpDir, 'fake-dsh-home');
+  fs.mkdirSync(path.join(fakeDsh, 'profiles', 'headless'), { recursive: true });
+  fs.mkdirSync(path.join(fakeDsh, 'profiles', 'worker'), { recursive: true });
+  fs.mkdirSync(path.join(fakeDsh, 'profiles', 'web'), { recursive: true });
+
+  fs.writeFileSync(path.join(fakeDsh, 'profiles', 'headless', 'package.json'), JSON.stringify({
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless'] } },
+  }));
+  fs.writeFileSync(path.join(fakeDsh, 'profiles', 'worker', 'package.json'), JSON.stringify({
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-headless', 'dsh-connect-workbuddy'] } },
+  }));
+  fs.writeFileSync(path.join(fakeDsh, 'profiles', 'web', 'cordis.patch.yml'), [
+    '- id: agent-default-model',
+    '  config:',
+    '    provider: workbuddy-global',
+    '    model: hy4flash-free',
+    '- id: dsh-connect-workbuddy',
+    '  name: dsh-connect-workbuddy',
+    '  config:',
+    '    providers:',
+    '      workbuddy-global: {}',
+  ].join('\n'));
+
+  const picked = dsh.pickHeadlessProfile({ env: { DSH_HOME: fakeDsh } });
+  assert.equal(picked, 'worker');
+  assert.equal(dsh.findProviderPluginPackage('workbuddy-global', fakeDsh), 'dsh-connect-workbuddy');
 });

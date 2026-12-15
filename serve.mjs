@@ -36,6 +36,7 @@ const CODE_FILES = [
   'adapters/index.mjs', 'adapters/common.mjs',
   'adapters/claude.mjs', 'adapters/agy.mjs',
   'adapters/codex.mjs', 'adapters/gemini.mjs', 'adapters/opencode.mjs',
+  'adapters/workbuddy.mjs', 'adapters/dsh.mjs',
 ];
 const CODE = String(Math.max(...CODE_FILES.map((f) => {
   try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; }

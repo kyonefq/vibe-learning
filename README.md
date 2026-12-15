@@ -39,6 +39,8 @@
 | `codex` | OpenAI Codex CLI (`codex`) | 通过 `codex exec --json` 调用，沙箱隔离 |
 | `gemini` | Google Gemini CLI (`gemini`) | 通过 `--output-format stream-json` 调用 |
 | `opencode` | [OpenCode](https://opencode.ai) | 开源跨平台；只有 DeepSeek / OpenAI 兼容 API Key 或本地 Ollama 时推荐用它，自带工具调用 |
+| `workbuddy` / `codebuddy` | WorkBuddy / CodeBuddy CLI (`codebuddy`) | 通过官方 `codebuddy` 无头流式协议接入，支持工具白名单沙箱 |
+| `dsh` | DeepSeek Harness (`dsh`) | 自动扫描并选用支持当前渠道的无头 profile，通过官方 `--patch` 复用已有登录态与 `llm-pi-ai` 供应商；若无头 profile 缺第三方渠道插件，由 DSH 在唤醒 Skill 前自动补装或按提示运行 `dsh plugin --profile headless add <包名>` |
 
 > **关于画图质量**：分步 SVG 图对模型的指令服从度要求很高（需同时输出合法 JSON、算准坐标并按 `<g data-step>` / `<g data-say>` 分层）。如果遇到翻页后图为空白或排版错乱，请在你的 Agent 对话中切换到更强的模型后重新唤醒本 Skill。
 
@@ -110,5 +112,5 @@ npm test   # 运行离线模拟 CLI 单元测试、Skill 挂载测试与服务�
 ## 致谢与开源协议
 
 - 感谢原作者 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning) 设计的学习体验、分步 SVG 规范与极简架构。
-- 跨平台与多 Agent 适配过程中，参考了上游仓库社区 PR 的实践思路与踩坑经验（包括 PR #10、#12、#14、#19、#22）。
+- 跨平台与多 Agent 适配过程中，参考了上游仓库社区 PR 及衍生实践的思路与踩坑经验（包括 PR #10、#12、#14、#19、#22 及社区 WorkBuddy/DSH 适配实践）。
 - 本项目沿用原仓库的 **MIT License**，详见 [LICENSE](LICENSE)。
