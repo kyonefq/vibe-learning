@@ -787,7 +787,7 @@ small { display: block; font-size: 12.5px; color: var(--ink-3); line-height: 1.5
     draw(v) {
       const src = String(v.svg || '');
       if (!window.DOMPurify || !/^\s*<svg[\s>]/i.test(src)) return '';
-      const svg = DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] });
+      const svg = DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ['use'], FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] });
       return '<div class="dw">' + svg + '</div>';
     },
     formula(v) {
