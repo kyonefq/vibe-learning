@@ -14,7 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
-import { ROOT, PORT } from './config.mjs';
+import { ROOT, PORT, saveConfig } from './config.mjs';
 import { startAgent, getActiveAdapterInfo, listAdapters } from './adapters/index.mjs';
 import { openBrowser, spawnDetached, stopProcess, renameSyncWithRetry, renameAsyncWithRetry } from './platform.mjs';
 
@@ -150,6 +150,8 @@ async function handle(req, res) {
   }
   if (parts[0] === 'api') {
     if (req.method === 'GET' && parts[1] === 'home') return json(res, 200, homeData());
+    if (req.method === 'GET' && parts[1] === 'config') return json(res, 200, agentConfigData());
+    if (req.method === 'PUT' && parts[1] === 'config') return updateAgentConfig(req, res);
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
     if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
     return json(res, 404, { error: 'not_found' });
@@ -229,8 +231,25 @@ async function handle(req, res) {
   return json(res, 404, { error: 'not_found' });
 }
 
-// 首页：学过的项目、收进来的思维模型
-const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), page: codeRev() });
+// 首页：学过的项目、收进来的思维模型、当前 Agent 状态
+const agentConfigData = () => ({ active: getActiveAdapterInfo(ROOT), adapters: listAdapters(ROOT) });
+const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), page: codeRev(), ...agentConfigData() });
+
+async function updateAgentConfig(req, res) {
+  const body = await readBody(req, res);
+  if (body === undefined) return;
+  const known = new Set(listAdapters(ROOT).map((a) => a.id));
+  const agent = typeof body?.agent === 'string' ? body.agent.trim().toLowerCase() : '';
+  if (agent && !known.has(agent)) return json(res, 400, { error: 'agent' });
+  const model = typeof body?.model === 'string' ? body.model.trim().slice(0, 120) : undefined;
+  const effort = typeof body?.effort === 'string' ? body.effort.trim().toLowerCase().slice(0, 20) : undefined;
+  saveConfig({
+    ...(agent ? { agent } : {}),
+    ...(model !== undefined ? { model } : {}),
+    ...(effort !== undefined ? { effort } : {}),
+  }, ROOT);
+  return json(res, 200, { ok: true, ...agentConfigData() });
+}
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {
   return fs.readFileSync(path.join(HERE, 'home.html'), 'utf8').replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }));

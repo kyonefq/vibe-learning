@@ -61,6 +61,20 @@ test('serve.mjs: starts in background, serves /__vl healthcheck, and stops clean
     assert.equal(body.app, 'vibe-learning');
     assert.ok(Array.isArray(body.adapters));
     assert.ok(body.adapters.length >= 5);
+
+    // 验证 /api/config 读写持久化
+    const put = await fetch(`http://127.0.0.1:${port}/api/config`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: `http://127.0.0.1:${port}`,
+      },
+      body: JSON.stringify({ agent: 'codex', model: 'gpt-5' }),
+    });
+    assert.equal(put.status, 200);
+    const updated = await put.json();
+    assert.equal(updated.active.id, 'codex');
+    assert.equal(updated.active.model, 'gpt-5');
   } finally {
     execFileSync(process.execPath, [path.join(HERE, 'serve.mjs'), 'stop'], { env, stdio: 'pipe' });
   }

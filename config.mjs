@@ -37,6 +37,29 @@ export function loadConfig(root = ROOT, env = process.env) {
   };
 }
 
+// 将用户在页面上选择的 agent / model / effort 持久化到 ~/.vibe-learning/config.json
+export function saveConfig(patch, root = ROOT) {
+  const file = path.join(root, 'config.json');
+  const prev = readJsonSafe(file) || {};
+  const next = { ...prev };
+  if (typeof patch.agent === 'string') next.agent = patch.agent.trim().toLowerCase();
+  if (typeof patch.model === 'string') {
+    const m = patch.model.trim();
+    if (m) next.model = m;
+    else delete next.model;
+  }
+  if (typeof patch.effort === 'string') {
+    const e = patch.effort.trim().toLowerCase();
+    if (e) next.effort = e;
+    else delete next.effort;
+  }
+  fs.mkdirSync(root, { recursive: true });
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8');
+  fs.renameSync(tmp, file);
+  return next;
+}
+
 // 获取特定适配器的独立配置项（如 model / effort / bin）
 export function getAgentConfig(config, agentId) {
   const perAgent = config?.agents?.[agentId];
