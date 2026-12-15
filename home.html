@@ -106,12 +106,15 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
 .starters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 2px 0; }
 .starters button { padding: 7px 14px; border: 1px solid var(--rule); border-radius: 999px; background: var(--sheet); color: var(--ink-2); font: inherit; font-size: 14px; cursor: pointer; transition: border-color .15s, color .15s; }
 .starters button:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--rule)); color: var(--ink); }
+/* 只读环境小注：方便确认当前跟随的是哪个 Agent 与模型 */
+.rt-note { margin: -14px 0 18px; text-align: center; font-size: 12.5px; color: var(--ink-3); }
 .dw svg { display: block; width: 100%; height: auto; max-height: 300px; overflow: visible; fill: var(--ink); font-family: var(--f-body); font-size: 14px; }
 </style>
 
 <main class="home" id="home">
   <header class="course-head" id="course-head" hidden></header>
   <h1 id="home-title">Vibe Learning</h1>
+  <p class="rt-note" id="rt-note" hidden></p>
   <form class="ask-row" id="new">
     <label for="q" hidden>想学什么</label>
     <textarea id="q" rows="1" placeholder="想学什么？" autofocus></textarea>
@@ -220,6 +223,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
     document.title = c.name + ' · Vibe Learning';
     $('home').classList.add('course-view');
     $('home-title').hidden = true;
+    $('rt-note').hidden = true;
     $('new').hidden = true;
     $('models').hidden = true;
     $('course-head').hidden = false;
@@ -232,6 +236,17 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
   }
   render();
 
+  function renderRuntime() {
+    const rt = data.runtime;
+    if (data.course || !rt || !rt.label) {
+      $('rt-note').hidden = true;
+      return;
+    }
+    $('rt-note').hidden = false;
+    $('rt-note').textContent = [rt.label, rt.model].filter(Boolean).join(' · ');
+  }
+  renderRuntime();
+
   // 思维模型：图和学习页里一样清理（去掉脚本和外部资源，链接只留图里自己的 #id），再给每张图里的 id 加前缀，几张图都叫 arrow 也不会串
   const SVG_NS = 'http://www.w3.org/2000/svg';
   if (window.DOMPurify) {
@@ -242,7 +257,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       else if (/url\(\s*['"]?(?!#)/i.test(v)) d.keepAttr = false;
     });
   }
-  const drawing = (src) => (window.DOMPurify && /^\s*<svg[\s>]/i.test(src || '') ? DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] }) : '');
+  const drawing = (src) => (window.DOMPurify && /^\s*<svg[\s>]/i.test(src || '') ? DOMPurify.sanitize(src, { USE_PROFILES: { svg: true, svgFilters: true }, ADD_TAGS: ['use'], FORBID_TAGS: ['style', 'image', 'foreignObject', 'a', 'script'] }) : '');
   function fixIds(root) {
     root.querySelectorAll('.dw svg').forEach((svg, k) => {
       svg.removeAttribute('width');
@@ -316,6 +331,7 @@ h1 { margin: 0 0 22px; text-align: center; font: 600 30px/1.3 var(--f-display); 
       if (j.page !== data.page && !q.value.trim() && !busy) { location.reload(); return; }
       data = Object.assign(j, data.course ? { course: data.course } : {});
       render();
+      renderRuntime();
       if (!data.course) renderModels();
     } catch { /* 服务暂时连不上，下一轮再试 */ }
   }

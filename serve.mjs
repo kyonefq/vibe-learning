@@ -12,15 +12,16 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
-import readline from 'node:readline';
-import { spawn, execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
+import { parseCliArgs, resolvePort } from './config.mjs';
+import { resolveRuntime, startAgent } from './adapters/index.mjs';
+import { openBrowser, spawnDetached, stopProcess, renameSyncWithRetry, renameAsyncWithRetry } from './platform.mjs';
 
-// 数据目录和端口：环境变量 VIBE_LEARNING_HOME、VIBE_LEARNING_PORT 可以换（VISUAL_LEARNING_* 是旧名字，也认）
-const ROOT = process.env.VIBE_LEARNING_HOME || process.env.VISUAL_LEARNING_HOME || path.join(os.homedir(), '.vibe-learning');
-const PORT = Number(process.env.VIBE_LEARNING_PORT || process.env.VISUAL_LEARNING_PORT) || 4178;
+const CLI = parseCliArgs(process.argv.slice(2));
+const RUNTIME = resolveRuntime({ env: process.env, overrides: CLI });
+const ROOT = RUNTIME.root;
+const PORT = resolvePort({ explicitPort: CLI.port, env: process.env });
 const HOST = '127.0.0.1';
 const BASE = `http://${HOST}:${PORT}`;
 const ALLOWED_HOSTS = [`${HOST}:${PORT}`, `localhost:${PORT}`];
@@ -29,8 +30,23 @@ const SELF = fileURLToPath(import.meta.url);
 const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
-// 服务自己的代码改过，打开时就重启服务
-const CODE = String(Math.max(...['serve.mjs', 'render.mjs'].map((f) => fs.statSync(path.join(HERE, f)).mtimeMs)));
+// 服务自己的代码改过，或启动它的 Agent / 模型 / 数据目录变了，就平滑重启服务
+const CODE_FILES = [
+  'serve.mjs', 'render.mjs', 'config.mjs', 'platform.mjs',
+  'adapters/index.mjs', 'adapters/common.mjs',
+  'adapters/claude.mjs', 'adapters/agy.mjs',
+  'adapters/codex.mjs', 'adapters/gemini.mjs', 'adapters/opencode.mjs',
+];
+const CODE = String(Math.max(...CODE_FILES.map((f) => {
+  try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; }
+})));
+const RUNTIME_SIG = JSON.stringify({
+  code: CODE,
+  agent: RUNTIME.info.id,
+  model: RUNTIME.info.model,
+  effort: RUNTIME.info.effort,
+  root: ROOT,
+});
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -40,7 +56,7 @@ const MAX_FILE = 512 * 1024;
 const DEFAULT_LEARNER = '没有特别说明。当他从零学起：讲真概念、真术语，每个术语紧跟一句大白话；图上的字写成完整的话，不用暗号式的缩写。';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const cmd = process.argv[2] ?? '';
+const cmd = CLI.cmd;
 if (cmd === 'run') serve();
 else if (cmd === 'stop') await stop();
 else await open(cmd);
@@ -66,14 +82,22 @@ async function open(slug) {
     console.error(`端口 ${PORT} 被别的程序占用了。可以用环境变量 VIBE_LEARNING_PORT 换一个端口。`);
     process.exit(1);
   }
-  if (st && (st.app !== APP || st.code !== CODE)) {
+  if (st && (st.app !== APP || st.runtime !== RUNTIME_SIG)) {
     await stop(true);
     st = null;
   }
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawn(process.execPath, [SELF, 'run'], { detached: true, stdio: ['ignore', log, log] }).unref();
+    const runArgs = [
+      SELF, 'run',
+      '--agent', RUNTIME.info.id,
+      '--home', ROOT,
+      '--port', String(PORT),
+      ...(RUNTIME.info.model ? ['--model', RUNTIME.info.model] : []),
+      ...(RUNTIME.info.effort ? ['--effort', RUNTIME.info.effort] : []),
+    ];
+    spawnDetached(process.execPath, runArgs, log);
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -84,7 +108,7 @@ async function open(slug) {
     }
   }
   const url = BASE + '/' + (slug ? slug + '/' : '');
-  execFile(process.platform === 'darwin' ? 'open' : 'xdg-open', [url], () => {});
+  if (!process.env.VIBE_LEARNING_NO_OPEN) openBrowser(url);
   console.log(`Vibe Learning：${url}`);
 }
 
@@ -94,7 +118,7 @@ async function stop(quiet) {
     if (!quiet) console.log('服务没在运行。');
     return;
   }
-  try { process.kill(st.pid); } catch { /* 已经退出 */ }
+  stopProcess(st.pid);
   for (let i = 0; i < 30 && (await status()); i++) await sleep(100);
   if (!quiet) console.log('服务已关闭。');
 }
@@ -112,7 +136,10 @@ function serve() {
     console.error(e.code === 'EADDRINUSE' ? `端口 ${PORT} 被占用了` : e);
     process.exit(1);
   });
-  server.listen(PORT, HOST, () => console.log(`${new Date().toISOString()} Vibe Learning 已启动：${BASE}/（数据目录 ${ROOT}）`));
+  server.listen(PORT, HOST, () => {
+    const m = RUNTIME.info.model ? `，模型：${RUNTIME.info.model}` : '';
+    console.log(`${new Date().toISOString()} Vibe Learning 已启动：${BASE}/（Agent：${RUNTIME.info.label} [${RUNTIME.info.id}]${m}，数据目录：${ROOT}）`);
+  });
 }
 
 async function handle(req, res) {
@@ -123,7 +150,19 @@ async function handle(req, res) {
     if (req.method !== 'DELETE' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) return json(res, 415, { error: 'type' });
   }
   const url = new URL(req.url, BASE);
-  if (url.pathname === '/__vl') return json(res, 200, { app: APP, pid: process.pid, code: CODE });
+  if (url.pathname === '/__vl') {
+    return json(res, 200, {
+      app: APP,
+      pid: process.pid,
+      code: CODE,
+      runtime: RUNTIME_SIG,
+      agent: RUNTIME.info.id,
+      agentLabel: RUNTIME.info.label,
+      model: RUNTIME.info.model,
+      effort: RUNTIME.info.effort,
+      root: ROOT,
+    });
+  }
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
   const parts = url.pathname.split('/').filter(Boolean);
@@ -185,7 +224,7 @@ async function handle(req, res) {
       if (fs.existsSync(f)) {
         const to = path.join(ROOT, '_deleted', slug + '-备注', path.relative(data, f));
         fs.mkdirSync(path.dirname(to), { recursive: true });
-        fs.renameSync(f, to);
+        await renameAsyncWithRetry(f, to);
       }
       return json(res, 200, { ok: true });
     }
@@ -218,8 +257,13 @@ async function handle(req, res) {
   return json(res, 404, { error: 'not_found' });
 }
 
-// 首页：学过的项目、收进来的思维模型
-const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), page: codeRev() });
+// 首页：学过的项目、收进来的思维模型、当前只读运行环境信息
+const homeData = () => ({
+  topics: listTopics(ROOT),
+  models: listModels(ROOT),
+  page: codeRev(),
+  runtime: { agent: RUNTIME.info.id, label: RUNTIME.info.label, model: RUNTIME.info.model },
+});
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {
   return fs.readFileSync(path.join(HERE, 'home.html'), 'utf8').replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }));
@@ -259,7 +303,7 @@ async function newTopic(req, res) {
 // 首页卡片上的「删除」：整个项目挪进数据目录的 _deleted/<日期时间>-<项目>/，首页就不列了；
 // 删错了，把它挪回数据目录、去掉前面的日期时间就回来了。还在给它开题、回答的 AI 先停掉。
 // 课程的一集不在这里删：它是照一门课的笔记做出来的，首页上也是一门课一张卡片
-function deleteTopic(res, slug) {
+async function deleteTopic(res, slug) {
   slug = String(slug ?? '');
   const dir = path.join(ROOT, slug);
   if (!SLUG.test(slug) || !fs.existsSync(path.join(dir, 'topic.json'))) return json(res, 404, { error: 'not_found' });
@@ -270,7 +314,7 @@ function deleteTopic(res, slug) {
   const stamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${p2(d.getSeconds())}`;
   const to = path.join(ROOT, '_deleted', stamp + '-' + slug);
   fs.mkdirSync(path.dirname(to), { recursive: true });
-  fs.renameSync(dir, to);
+  await renameAsyncWithRetry(dir, to);
   console.log(new Date().toISOString(), '删了项目', slug, '→', path.relative(ROOT, to));
   return json(res, 200, { ok: true });
 }
@@ -338,7 +382,7 @@ function writeJson(f, v) {
   fs.mkdirSync(path.dirname(f), { recursive: true });
   const tmp = `${f}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(v, null, 2) + '\n');
-  fs.renameSync(tmp, f);
+  renameSyncWithRetry(tmp, f);
 }
 
 function listCol(data, col, orderBy) {
@@ -461,108 +505,15 @@ async function ask(req, res, dir) {
   res.end(JSON.stringify(r.error ? { error: r.error, message: r.message, text: r.text } : { done: true, text: r.text, model: r.model }) + '\n');
 }
 
-// ---------- 本机的 AI ----------
-// tools：learn（回答问题：能读、能搜、能上网查，只能往 files/ 里写）、research（开题：能读、能上网查，不写）、none。
-// 读：默认只读得到这个项目的文件夹（工作目录）和 sources 里写的路径（--add-dir）；settings.json 里 readAnywhere 为 true 时整台电脑都能读
-// 返回 { done: Promise<{ text, model } 或 { error, message, text }>, kill }
-const SYSTEM = '你在学习者自己电脑上的学习页面里当导师。回答格式、规则和材料都在用户消息里，严格照着做。';
-// 只有一档：Opus，思考力度 high。xhigh 一个回答常要一到四分钟；medium 和 low 快不了多少，还常把 JSON 写坏，页面就丢字丢图
-const CLAUDE_MODEL = 'opus';
-const CLAUDE_EFFORT = 'high';
-// 每种是 [能用的工具, 不用问就允许的]；没列进第二项的，--permission-mode dontAsk 下一律拒绝。
-// 工作目录和 --add-dir 的目录里本来就能读、能搜，不用列；写文件归 Edit(…) 管（也管 Write）
-const CLAUDE_TOOLS = {
-  learn: ['Read,Grep,Glob,WebSearch,WebFetch,Write,Edit', 'WebSearch,WebFetch,Edit(./files/**)'],
-  research: ['Read,Grep,Glob,WebSearch,WebFetch', 'WebSearch,WebFetch'],
-};
-const READ_ANYWHERE = 'Read,Grep,Glob';
-const NARROW = '\n\n这台电脑上，你只读得到这个学习项目的文件夹，和材料里列出的资料路径，别处的文件读不到。学习者想让你读他电脑上别的文件，可以在 Claude Code 里说「让 Vibe Learning 能读我电脑上的文件」。';
-// 数据目录下的 settings.json：{ "readAnywhere": true } 让页面上的 AI 能读整台电脑的文件
-function settings() {
-  const s = readJson(path.join(ROOT, 'settings.json'));
-  return s && typeof s === 'object' ? s : {};
-}
-// topic.json 的 sources 里写的、确实存在的文件夹（是文件就用它所在的文件夹）
-function sourceDirs(cwd) {
-  const topic = readJson(path.join(cwd, 'topic.json'));
-  const out = new Set();
-  for (const s of Array.isArray(topic?.sources) ? topic.sources : []) {
-    const p = typeof s?.path === 'string' ? s.path.replace(/^~(?=\/|$)/, os.homedir()) : '';
-    if (!p || !path.isAbsolute(p)) continue;
-    try { out.add(fs.statSync(p).isDirectory() ? p : path.dirname(p)); } catch { /* 不在了 */ }
-  }
-  return [...out].slice(0, 8);
-}
-// 从 Claude Code 里启动时会带上这些，传给子进程会让它以为自己是嵌套会话
-const SESSION_ENV = ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_EXECPATH', 'CLAUDE_PID', 'CLAUDE_EFFORT'];
-
+// ---------- 本机的 AI（通过 adapters/ 统一适配层调度） ----------
 // 每个项目正在跑的 AI（开题、回答），删项目时先停掉
 const RUNS = new Map();
 function runAgent(opts) {
-  const run = startAgent(opts);
+  const run = startAgent({ ...opts, runtime: RUNTIME });
   const set = RUNS.get(opts.cwd) ?? new Set();
   RUNS.set(opts.cwd, set.add(run));
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });
   return run;
-}
-function startAgent({ prompt, cwd, tools, onDelta = () => {}, onStatus = () => {} }) {
-  const env = { ...process.env };
-  for (const k of SESSION_ENV) delete env[k];
-  const t = CLAUDE_TOOLS[tools];
-  const wide = t && settings().readAnywhere === true;
-  const access = !t ? [] : ['--allowedTools', wide ? READ_ANYWHERE + ',' + t[1] : t[1], ...sourceDirs(cwd).flatMap((d) => ['--add-dir', d]), '--permission-mode', 'dontAsk'];
-  const child = spawn('claude', [
-    '-p', '--safe-mode', '--tools', t ? t[0] : '', ...access,
-    '--strict-mcp-config', '--no-session-persistence',
-    '--model', CLAUDE_MODEL, '--effort', CLAUDE_EFFORT, '--system-prompt', SYSTEM + (t && !wide ? NARROW : ''),
-    '--output-format', 'stream-json', '--include-partial-messages', '--verbose',
-  ], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
-  let text = '';
-  let stderr = '';
-  let settle;
-  const done = new Promise((r) => { settle = r; });
-  let over = false;
-  const finish = (o) => { if (!over) { over = true; settle(o); } };
-  child.on('error', (e) => finish({ error: e.code === 'ENOENT' ? 'no_cli' : 'upstream_error', message: e.message, text }));
-  child.stdin.on('error', () => {});
-  child.stdin.end(prompt);
-  child.stderr.on('data', (b) => { stderr = (stderr + b).slice(-4000); });
-  readline.createInterface({ input: child.stdout }).on('line', (line) => {
-    let o;
-    try { o = JSON.parse(line); } catch { return; }
-    if (o.type === 'stream_event' && o.event?.type === 'content_block_delta' && o.event.delta?.type === 'text_delta') {
-      text += o.event.delta.text;
-      if (!over) onDelta(o.event.delta.text);
-    } else if (o.type === 'assistant' && Array.isArray(o.message?.content)) {
-      for (const c of o.message.content) {
-        if (c?.type !== 'tool_use') continue;
-        text = '';
-        if (!over) onStatus(toolStatus(c.name, c.input));
-      }
-    } else if (o.type === 'result') {
-      if (o.is_error || o.subtype !== 'success') finish({ error: errorCode(o.result ?? o.subtype), message: String(o.result ?? o.subtype ?? '').slice(0, 400), text });
-      else finish({ text: typeof o.result === 'string' && o.result ? o.result : text, model: CLAUDE_MODEL });
-    }
-  });
-  child.on('close', () => {
-    if (over) return;
-    if (stderr.trim()) console.error(new Date().toISOString(), 'claude -p：', stderr.trim().slice(-800));
-    finish(text ? { text, model: CLAUDE_MODEL } : { error: errorCode(stderr), message: stderr.trim().slice(-400), text });
-  });
-  return { done, kill: () => { if (!over) { finish({ error: 'cancelled', text }); child.kill('SIGTERM'); } } };
-}
-
-function toolStatus(name, input) {
-  const i = input ?? {};
-  const base = (f) => String(f ?? '').split('/').filter(Boolean).pop() ?? '';
-  const cut = (v) => { const t = String(v ?? ''); return t.length > 40 ? t.slice(0, 40) + '…' : t; };
-  if (name === 'Read') return '在读 ' + base(i.file_path);
-  if (name === 'Grep') return '在搜「' + cut(i.pattern) + '」';
-  if (name === 'Glob') return '在找文件 ' + cut(i.pattern);
-  if (name === 'WebSearch') return '在网上搜「' + cut(i.query) + '」';
-  if (name === 'WebFetch') { try { return '在看网页 ' + new URL(i.url).host; } catch { return '在看网页'; } }
-  if (name === 'Write' || name === 'Edit') return '在存 ' + base(i.file_path);
-  return '在查资料';
 }
 
 // 页面发来的是多轮对话；命令行只收一段文字，拼起来
@@ -572,16 +523,6 @@ function flatten(turns) {
   const last = rest.pop();
   const history = rest.map((t) => (t.role === 'assistant' ? '导师（你）：' : '学习者：') + t.content).join('\n\n');
   return first.content + (history ? '\n\n【之前的对话】\n' + history : '') + '\n\n【学习者现在说】\n' + last.content;
-}
-
-function errorCode(msg) {
-  const s = String(msg ?? '');
-  if (/not logged in|log ?in|\/login|auth|credential|api key|401/i.test(s)) return 'session_expired';
-  // 连不上 Anthropic：多半是网络或代理
-  if (/ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|Unable to connect|fetch failed|network|socket hang up|timed? ?out/i.test(s)) return 'network';
-  if (/rate.?limit|usage limit|limit reached|overloaded|429|529/i.test(s)) return 'rate_limited';
-  if (/prompt is too long|too long|context length/i.test(s)) return 'prompt_too_large';
-  return 'upstream_error';
 }
 
 // ---------- 小工具 ----------
