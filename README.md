@@ -1,8 +1,9 @@
-# Vibe Learning
+# Vibe Learning（跨平台 · 多 Agent 适配版）
 
-想学什么，写一句话。AI 回答你的时候，会一边讲一边把背后的道理画成一张图：有哪几样东西、它们怎么连、背后是哪条规律。看懂了图，你就能自己往下推。
+> 本仓库基于原项目 [**Tasihi89/vibe-learning**](https://github.com/Tasihi89/vibe-learning)（MIT License）改造与增强。
+> 原版仅支持 macOS + Claude Code；本衍生版在保留原版极简界面、零第三方 npm 依赖和本地隐私特性的前提下，补充了 **Windows / macOS / Linux 三端支持** 与 **多 Agent CLI 统一适配层**。
 
-它在你自己的 Mac 上运行，用你自己的 Claude Code。
+想学什么，写一句话。AI 回答你的时候，会一边讲一边把背后的道理画成一张分步 SVG 图：有哪几样东西、它们怎么连、背后是哪条规律。
 
 ![首页：写一句想学的](docs/images/home.png)
 
@@ -10,71 +11,105 @@
 
 ![翻到最后，整张图连起来](docs/images/answer.png)
 
-## 能做什么
+---
 
-- **每个回答一张 AI 自己画的图**。图上写真名字（术语），每个跟一句大白话。讲的是有先后的事，图会一页一页翻：每页出一个变化，讲它的那句话就画在旁边，像老师在白板上边讲边画。
-- **哪段没看懂，选中它接着问**。问答挂在旁边的备注里，备注还能展开成一整页，里面再选中再问。
-- **记着你一路是怎么问下来的**。左边的目录、顶上的地图，重点的页可以标颜色。
-- **复述**：想看看自己是不是真懂了，用自己的话讲一遍。AI 把你讲的画出来，和正确的对比，改掉想错的地方。改好的图可以收进首页的「思维模型」。
-- **都在你自己的电脑上**：学习记录存在本机，提问用的是你自己的 Claude Code 登录和额度。
+## 相比原版新增了什么
 
-## 安装
+1. **三端跨平台（Windows / macOS / Linux）**：
+   - 新增统一平台层 `platform.mjs`（三端打开浏览器、Windows 隐藏后台黑框、进程树清理、防 Windows 文件锁报错的重命名重试、三端快捷方式/启动器）。
+   - 提供 `install.sh`（macOS / Linux 通用）与 `install.ps1`（Windows PowerShell 一键安装）。
+   - 配套 GitHub Actions 三端矩阵 CI（Ubuntu / Windows / macOS 自动校验）。
+2. **多 Agent CLI 统一适配层（`adapters/`）**：
+   - 支持 **Claude Code**、**Antigravity CLI (`agy`)**、**Codex CLI**、**Gemini CLI**、**OpenCode**。
+   - **自动检测 + 首页下拉切换**：未配置时按本机已安装的 CLI 自动启用（保留 Claude Code 优先兼容），首页顶部可直接切换 Agent 并自动保存至 `~/.vibe-learning/config.json`。
+   - **不编造模型列表**：各 CLI 直接跟随你在对应工具中配置的真实默认模型（也支持通过 `config.json` 或环境变量 `VIBE_LEARNING_MODEL` 按需指定）。
+3. **社区问题顺手修复**：
+   - Claude Code 适配器改用 `--setting-sources ''` 替代已废弃的 `--safe-mode`。
 
-需要一台 Mac，装好并登录了 [Claude Code](https://claude.com/claude-code)。
+---
 
-**方法一（推荐）**：打开 Claude Code，把这句话发给它：
+## 支持的 Agent CLI
 
-```
-帮我安装 Vibe Learning：https://github.com/Tasihi89/vibe-learning
-```
+至少在本机安装并登录以下任意一个 CLI 即可使用：
 
-一两分钟就装好。装好后浏览器会自己打开首页，桌面上多一个「Vibe Learning」图标，Claude 会告诉你怎么用。
+| Agent ID | 对应工具 | 特点说明 |
+|---|---|---|
+| `claude` | [Claude Code](https://claude.com/claude-code) | 原版默认，支持最细粒度的工具白名单沙箱（默认 `opus`） |
+| `agy` | Antigravity CLI (`agy`) | 原生流式 NDJSON + `--sandbox` 权限隔离 |
+| `codex` | OpenAI Codex CLI (`codex`) | 通过 `codex exec --json` 调用，使用沙箱隔离 |
+| `gemini` | Google Gemini CLI (`gemini`) | 通过 `--output-format stream-json` 调用 |
+| `opencode` | [OpenCode](https://opencode.ai) | 开源跨平台；**只有 DeepSeek / OpenAI 兼容 API Key 或本地 Ollama 时推荐用它**，自带完整工具调用 |
 
-**方法二**：打开「终端」，粘贴这一行，按回车：
+> **关于画图质量（重要提醒）**：分步 SVG 图对模型的指令服从度要求很高（需同时输出合法 JSON、算准 SVG 坐标并正确标注 `<g data-step>` / `<g data-say>` 分层）。如果遇到翻页后图为空白或排版错乱，通常不是程序 Bug，请切换到能力更强的推理模型。
 
-```
-curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.sh | bash
-```
+---
 
-### 给 Claude 看：帮用户安装时照这个做
+## 安装与启动
 
-1. 在终端运行 `curl -fsSL https://raw.githubusercontent.com/Tasihi89/vibe-learning/main/install.sh | bash`。它会确认装了 Claude Code，把程序放到 `~/.claude/skills/vibe-learning/`（同时是一个 skill，以后用户打 `/vibe-learning` 就能用），没有 18 版以上的 Node 就下载一份只给它用的（放在 `~/.vibe-learning/_node/`），再在「应用程序」里做图标、桌面放快捷方式、打开首页。不需要管理员密码。
-2. 中途出错，照报错的话处理。多半是网络：上 GitHub 或 nodejs.org 要开代理的，请用户打开代理再运行一次。
-3. 跑完，把最后「装好了」那一段原样转告用户。
+### 方式一：一键安装脚本
 
-## 怎么用
-
-- **打开**：点桌面上的「Vibe Learning」（「应用程序」里也有，可以拖到程序坞），或者在 Claude Code 里打 `/vibe-learning`。
-- **学**：在首页写一句想学的东西，按回车。有先后的事，图会分几页，点「下一步」往下翻。
-- **追问**：哪一段没看懂，用鼠标选中它，点「问 Claude」。
-- **复述**：鼠标移到回答上，点右上角的复述图标，用自己的话讲一遍。
-
-## 要知道的
-
-- **花的是你 Claude Code 的额度**。每个回答都用 Opus 认真想，一个回答一般要一两分钟，比平时聊天花得多。
-- **学习记录**存在 `~/.vibe-learning/`，只在你的电脑上。
-- **AI 能碰什么**：能上网查资料；只读得到每个学习项目自己的文件夹；只能往项目的 `files/` 里存东西；不能运行命令。想让它讲你电脑上的代码、软件，在 Claude Code 里说「让 Vibe Learning 能读我电脑上的文件」（会先跟你说清楚风险）。
-- 目前只支持 Mac，页面和回答都是中文。
-
-## 更新和卸载
-
-- **更新**：在 Claude Code 里说「更新 Vibe Learning」，或者再运行一次上面那行安装命令。学习记录不动。
-- **卸载**：在 Claude Code 里说「卸载 Vibe Learning」。
-
-## 想用 Codex 或别的 AI
-
-现在只支持 Claude Code。整个程序只有一处在调用 Claude：`serve.mjs` 里的 `startAgent()`。想换成 Codex 或别的命令行 AI，把这个仓库交给你的 AI，让它先读 `AGENTS.md` 的「换成别的 AI」，照着改这一个函数就行。
-
-## 它是怎么运转的
-
-```
-浏览器里的页面  ⇄  serve.mjs（本机的小服务，127.0.0.1:4178）  ⇄  claude -p（你自己的 Claude Code）
-                         │
-                  ~/.vibe-learning/<项目>/：问答、资料
+**macOS / Linux：**
+```bash
+curl -fsSL https://raw.githubusercontent.com/kyonefq/vibe-learning/main/install.sh | bash
 ```
 
-页面把问题和这一页的来龙去脉发给本机的小服务，小服务调用你电脑上的 Claude Code，回答边写边传回页面，页面边收边画。回答的格式和画图的规矩在 `answer-spec.md`，设计为什么是现在这样在 `docs/design.md`，改它之前先读 `AGENTS.md`。
+**Windows（PowerShell）：**
+```powershell
+irm https://raw.githubusercontent.com/kyonefq/vibe-learning/main/install.ps1 | iex
+```
 
-## 协议
+脚本会自动检测 Node.js（低于 18 会下载独立便携版，不污染系统）、检测已安装的 Agent CLI、生成桌面入口并打开浏览器首页。
 
-[MIT](LICENSE)。页面用到的开源库（marked、DOMPurify、KaTeX）和它们的协议见 [`vendor/`](vendor/README.md)。
+### 方式二：手动克隆运行（Node.js >= 18）
+
+```bash
+git clone https://github.com/kyonefq/vibe-learning.git
+cd vibe-learning
+node serve.mjs        # 后台启动服务并打开浏览器 http://127.0.0.1:4178/
+node serve.mjs stop   # 关闭后台服务
+node serve.mjs run    # 前台运行（查看实时日志）
+```
+
+---
+
+## 配置与切换 Agent
+
+学习记录与用户配置统一存放在 `~/.vibe-learning/`（与程序代码分离，更新代码不会覆盖你的数据与配置）。
+
+- **网页切换**：在首页顶部的 `Agent` 下拉框直接选择，自动写入 `~/.vibe-learning/config.json`。
+- **手动配置**（`~/.vibe-learning/config.json`，全部字段可选）：
+  ```json
+  {
+    "agent": "agy",
+    "readAnywhere": false
+  }
+  ```
+- **环境变量临时覆盖**：
+  - `VIBE_LEARNING_AGENT`：指定适配器（`claude` / `agy` / `codex` / `gemini` / `opencode`）
+  - `VIBE_LEARNING_MODEL`：可选，指定传给对应 CLI 的模型名
+  - `VIBE_LEARNING_EFFORT`：可选，指定推理强度（仅支持该参数的 CLI 生效）
+  - `VIBE_LEARNING_PORT`：自定义服务端口（默认 `4178`）
+  - `VIBE_LEARNING_HOME`：自定义数据目录（默认 `~/.vibe-learning`）
+
+---
+
+## 安全边界说明
+
+- **数据完全本地化**：所有问答、笔记、资料只保存在 `~/.vibe-learning/`。
+- **权限差异**：原版 Claude Code 与 `agy` 支持较细粒度的文件读写限制（默认仅允许读本项目目录与 `sources`，仅允许往 `files/` 写入，禁用终端命令）；其他 CLI 适配器遵循各自原生沙箱策略，具体行为以对应 CLI 版本为准。
+
+---
+
+## 开发与测试
+
+```bash
+npm test   # 运行离线模拟 CLI 单元测试与跨平台服务启停测试（零 Token 消耗）
+```
+
+---
+
+## 致谢与开源协议
+
+- 感谢原作者 [Tasihi89/vibe-learning](https://github.com/Tasihi89/vibe-learning) 设计的学习体验、分步 SVG 规范与极简架构。
+- 跨平台与多 Agent 适配过程中，参考了上游仓库社区 PR 的实践思路与踩坑经验（包括 PR #10、#12、#14、#19、#22）。
+- 本项目沿用原仓库的 **MIT License**，详见 [LICENSE](LICENSE)。
