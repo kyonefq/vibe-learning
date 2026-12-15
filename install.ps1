@@ -14,14 +14,14 @@ function Write-Step($msg) { Write-Host "`n▶ $msg" -ForegroundColor Cyan }
 
 Write-Step '检查本机已安装的 Agent CLI'
 $found = @()
-foreach ($cli in @('claude', 'agy', 'codex', 'gemini', 'opencode')) {
+foreach ($cli in @('claude', 'agy', 'codex', 'gemini', 'opencode', 'codebuddy', 'dsh')) {
   $cmd = Get-Command $cli -ErrorAction SilentlyContinue
   if ($cmd) { $found += "$cli ($($cmd.Source))" }
 }
 if ($found.Count -gt 0) {
   Write-Host "  已检测到：$($found -join ', ')"
 } else {
-  Write-Host '  提示：暂未检测到 claude / agy / codex / gemini / opencode，安装会继续，装好任意一个 CLI 后即可使用。' -ForegroundColor Yellow
+  Write-Host '  提示：暂未检测到 claude / agy / codex / gemini / opencode / codebuddy / dsh，安装会继续，装好任意一个 CLI 后即可使用。' -ForegroundColor Yellow
 }
 
 Write-Step '获取 Vibe Learning'

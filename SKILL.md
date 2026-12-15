@@ -1,7 +1,7 @@
 ---
 name: vibe-learning
 description: >-
-  跨平台多 Agent 图解学习页（支持 Windows / macOS / Linux，以及 Claude Code / Antigravity / Codex / Gemini CLI / OpenCode）。
+  跨平台多 Agent 图解学习页（支持 Windows / macOS / Linux，以及 Claude Code / Antigravity / Codex / Gemini CLI / OpenCode / WorkBuddy / DSH）。
   当用户说「/vibe-learning」「打开 Vibe Learning」「打开学习页」「用 vibe-learning 学 X」「让 Vibe Learning 能读我电脑上的文件」「关闭学习页」时使用。
 ---
 
@@ -19,6 +19,8 @@ description: >-
    - OpenAI Codex CLI → `--agent codex`
    - Google Gemini CLI → `--agent gemini`
    - OpenCode → `--agent opencode`
+   - WorkBuddy / CodeBuddy → `--agent workbuddy`（也支持 `--agent codebuddy`）
+   - DeepSeek Harness (DSH) → `--agent dsh`（模型若含厂商前缀可传 `--model provider/model`）
 
 2. **跟随当前对话的真实模型（严禁编造模型名）**：
    - 如果你能明确读到当前对话正在使用的**真实模型 ID**（例如来自运行时环境变量、会话配置或明确上下文），在启动命令中传入 `--model <真实模型ID>`（以及可选 `--effort <强度>`）。
