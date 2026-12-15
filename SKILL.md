@@ -1,7 +1,7 @@
 ---
 name: vibe-learning
 description: >-
-  跨平台多 Agent 图解学习页（支持 Windows / macOS / Linux，以及 Claude Code / Antigravity / Codex / Gemini CLI / OpenCode / WorkBuddy / DSH）。
+  跨平台多 Agent 图解学习页（支持 Windows / macOS / Linux，以及 Claude Code / Antigravity / Codex / Gemini CLI / OpenCode / DSH）。
   当用户说「/vibe-learning」「打开 Vibe Learning」「打开学习页」「用 vibe-learning 学 X」「让 Vibe Learning 能读我电脑上的文件」「关闭学习页」时使用。
 ---
 
@@ -19,7 +19,6 @@ description: >-
    - OpenAI Codex CLI → `--agent codex`
    - Google Gemini CLI → `--agent gemini`
    - OpenCode → `--agent opencode`
-   - WorkBuddy / CodeBuddy → `--agent workbuddy`（也支持 `--agent codebuddy`）
    - DeepSeek Harness (DSH) → `--agent dsh`（模型若含厂商前缀可传 `--model provider/model`）
      - **DSH 渠道插件启动前自检**：`adapters/dsh.mjs` 会自动扫描 `$DSH_HOME/profiles/` 选用已装对应渠道插件的无头 profile；若你当前对话使用的是第三方模型渠道插件（装在 `web` profile 中），且本机没有任何带 `@deepseek-ai/dsh-headless` 的 profile 安装该插件，先在启动服务前执行一次 `dsh plugin --profile headless add <插件包名>` 补齐，再拉起 `serve.mjs`（只需补装一次，不要在网页问答中途安装）。
 

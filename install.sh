@@ -25,7 +25,7 @@ main() {
   # ---------- 1. 检查已安装的 Agent CLI ----------
   step "检查本机已安装的 Agent CLI"
   FOUND_AGENTS=""
-  for cli in claude agy codex gemini opencode codebuddy dsh; do
+  for cli in claude agy codex gemini opencode dsh; do
     BIN="$(command -v "$cli" 2>/dev/null || true)"
     for c in "$HOME/.local/bin/$cli" "$HOME/.claude/local/$cli" "$HOME/.gemini/antigravity/bin/$cli" "/opt/homebrew/bin/$cli" "/usr/local/bin/$cli"; do
       if [ -z "$BIN" ] && [ -x "$c" ]; then BIN="$c"; fi
@@ -38,7 +38,7 @@ main() {
   if [ -n "$FOUND_AGENTS" ]; then
     echo "  已检测到：$FOUND_AGENTS"
   else
-    echo "  提示：暂未检测到 claude / agy / codex / gemini / opencode / codebuddy / dsh，安装会继续，装好任意一个 CLI 后即可使用。"
+    echo "  提示：暂未检测到 claude / agy / codex / gemini / opencode / dsh，安装会继续，装好任意一个 CLI 后即可使用。"
   fi
 
   # ---------- 2. 下载或更新程序 ----------

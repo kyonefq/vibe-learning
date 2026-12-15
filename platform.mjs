@@ -87,8 +87,6 @@ export function skillTargets(homeDir = os.homedir()) {
     { agent: 'agy', root: path.join(homeDir, '.gemini', 'config'), dir: path.join(homeDir, '.gemini', 'config', 'skills', 'vibe-learning') },
     { agent: 'codex', root: path.join(homeDir, '.codex'), dir: path.join(homeDir, '.codex', 'skills', 'vibe-learning') },
     { agent: 'gemini', root: path.join(homeDir, '.gemini'), dir: path.join(homeDir, '.gemini', 'skills', 'vibe-learning') },
-    { agent: 'workbuddy', root: path.join(homeDir, '.codebuddy'), dir: path.join(homeDir, '.codebuddy', 'skills', 'vibe-learning') },
-    { agent: 'workbuddy-app', root: path.join(homeDir, '.workbuddy'), dir: path.join(homeDir, '.workbuddy', 'skills', 'vibe-learning') },
     { agent: 'dsh', root: path.join(homeDir, '.dsh'), dir: path.join(homeDir, '.dsh', 'skills', 'vibe-learning') },
     { agent: 'agents', root: path.join(homeDir, '.agents'), dir: path.join(homeDir, '.agents', 'skills', 'vibe-learning') },
   ];

@@ -1,7 +1,7 @@
 {
   "name": "vibe-learning",
   "version": "1.0.0",
-  "description": "Vibe Learning 跨平台多 Agent Skill 版：支持 Win/Mac/Linux 与 Claude Code / Antigravity / Codex / Gemini CLI / OpenCode / WorkBuddy / DSH，让 AI 边讲边画分步 SVG 图解。",
+  "description": "Vibe Learning 跨平台多 Agent Skill 版：支持 Win/Mac/Linux 与 Claude Code / Antigravity / Codex / Gemini CLI / OpenCode / DSH，让 AI 边讲边画分步 SVG 图解。",
   "type": "module",
   "private": true,
   "license": "MIT",
