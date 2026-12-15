@@ -9,7 +9,7 @@ main() {
   REPO="${VIBE_LEARNING_REPO:-kyonefq/vibe-learning}"
   BRANCH="${VIBE_LEARNING_BRANCH:-main}"
   DATA="${VIBE_LEARNING_HOME:-$HOME/.vibe-learning}"
-  DIR="${VIBE_LEARNING_DIR:-$DATA/app}"
+  DIR="${VIBE_LEARNING_DIR:-$DATA/skill}"
   NODE_MAJOR=22
 
   step() { printf '\n▶ %s\n' "$*"; }
@@ -127,8 +127,8 @@ main() {
   fi
   echo "  使用：$NODE ($("$NODE" -v))"
 
-  # ---------- 4. 初始化入口并打开 ----------
-  step "初始化启动入口"
+  # ---------- 4. 挂载 Skill ----------
+  step "挂载 Vibe Learning Skill 到已安装的 Agent"
   "$NODE" "$DIR/setup.mjs"
 }
 

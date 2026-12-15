@@ -1,13 +1,10 @@
-// Vibe Learning 配置管理：数据目录、用户配置（config.json）、旧版 settings.json 兼容与 CLI 路径发现
+// Vibe Learning 配置管理：CLI 参数解析、按 Agent 隔离数据目录与跨平台 CLI 查找
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-export const ROOT = process.env.VIBE_LEARNING_HOME
-  || process.env.VISUAL_LEARNING_HOME
-  || path.join(os.homedir(), '.vibe-learning');
-
-export const PORT = Number(process.env.VIBE_LEARNING_PORT || process.env.VISUAL_LEARNING_PORT) || 4178;
+export const BASE_HOME = path.join(os.homedir(), '.vibe-learning');
+export const DEFAULT_PORT = 4178;
 
 export function readJsonSafe(filePath) {
   try {
@@ -17,15 +14,67 @@ export function readJsonSafe(filePath) {
   }
 }
 
-// 合并 config.json 与旧版 settings.json（保持向后兼容）
-export function loadConfig(root = ROOT, env = process.env) {
+// 解析命令行参数：node serve.mjs [run|stop|<slug>] [--agent agy] [--model xxx] [--effort high] [--home dir] [--port 4178]
+export function parseCliArgs(argv = process.argv.slice(2)) {
+  const out = { cmd: '', agent: '', model: '', effort: '', home: '', port: 0 };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => (i + 1 < argv.length ? argv[++i] : '');
+    if (a === '--agent') out.agent = next().trim().toLowerCase();
+    else if (a.startsWith('--agent=')) out.agent = a.slice(8).trim().toLowerCase();
+    else if (a === '--model') out.model = next().trim();
+    else if (a.startsWith('--model=')) out.model = a.slice(8).trim();
+    else if (a === '--effort') out.effort = next().trim().toLowerCase();
+    else if (a.startsWith('--effort=')) out.effort = a.slice(9).trim().toLowerCase();
+    else if (a === '--home') out.home = next().trim();
+    else if (a.startsWith('--home=')) out.home = a.slice(7).trim();
+    else if (a === '--port') out.port = Number(next()) || 0;
+    else if (a.startsWith('--port=')) out.port = Number(a.slice(7)) || 0;
+    else if (!a.startsWith('-') && !out.cmd) out.cmd = a;
+  }
+  return out;
+}
+
+// 按 Agent 隔离默认数据目录（显式传了 --home 或环境变量时优先使用显式目录）
+export function resolveDataDir(agentId, { explicitHome = '', env = process.env } = {}) {
+  const custom = explicitHome || env.VIBE_LEARNING_HOME || env.VISUAL_LEARNING_HOME || '';
+  if (custom) return path.resolve(custom);
+  const safeAgent = String(agentId || 'default').replace(/[^a-z0-9_-]/gi, '') || 'default';
+  return path.join(BASE_HOME, safeAgent);
+}
+
+export function resolvePort({ explicitPort = 0, env = process.env } = {}) {
+  return Number(explicitPort || env.VIBE_LEARNING_PORT || env.VISUAL_LEARNING_PORT) || DEFAULT_PORT;
+}
+
+// 合并 config.json、旧版 settings.json、环境变量与启动参数（优先级：启动参数 > 环境变量 > 配置文件）
+export function loadConfig({ root = BASE_HOME, env = process.env, overrides = {} } = {}) {
   const legacy = readJsonSafe(path.join(root, 'settings.json')) || {};
   const cfg = readJsonSafe(path.join(root, 'config.json')) || {};
   const merged = { ...legacy, ...cfg };
 
-  const agent = String(env.VIBE_LEARNING_AGENT || env.VIBE_LEARNING_BACKEND || merged.agent || '').trim().toLowerCase();
-  const model = String(env.VIBE_LEARNING_MODEL || merged.model || '').trim();
-  const effort = String(env.VIBE_LEARNING_EFFORT || merged.effort || '').trim().toLowerCase();
+  const agent = String(
+    overrides.agent
+    || env.VIBE_LEARNING_AGENT
+    || env.VIBE_LEARNING_BACKEND
+    || merged.agent
+    || '',
+  ).trim().toLowerCase();
+
+  const model = String(
+    overrides.model
+    || env.VIBE_LEARNING_MODEL
+    || merged.model
+    || '',
+  ).trim();
+
+  const effort = String(
+    overrides.effort
+    || env.VIBE_LEARNING_EFFORT
+    || merged.effort
+    || '',
+  ).trim().toLowerCase();
+
   const readAnywhere = merged.readAnywhere === true;
 
   return {
@@ -37,30 +86,6 @@ export function loadConfig(root = ROOT, env = process.env) {
   };
 }
 
-// 将用户在页面上选择的 agent / model / effort 持久化到 ~/.vibe-learning/config.json
-export function saveConfig(patch, root = ROOT) {
-  const file = path.join(root, 'config.json');
-  const prev = readJsonSafe(file) || {};
-  const next = { ...prev };
-  if (typeof patch.agent === 'string') next.agent = patch.agent.trim().toLowerCase();
-  if (typeof patch.model === 'string') {
-    const m = patch.model.trim();
-    if (m) next.model = m;
-    else delete next.model;
-  }
-  if (typeof patch.effort === 'string') {
-    const e = patch.effort.trim().toLowerCase();
-    if (e) next.effort = e;
-    else delete next.effort;
-  }
-  fs.mkdirSync(root, { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2) + '\n', 'utf8');
-  fs.renameSync(tmp, file);
-  return next;
-}
-
-// 获取特定适配器的独立配置项（如 model / effort / bin）
 export function getAgentConfig(config, agentId) {
   const perAgent = config?.agents?.[agentId];
   const base = perAgent && typeof perAgent === 'object' ? perAgent : {};

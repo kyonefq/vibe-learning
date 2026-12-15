@@ -1,65 +1,51 @@
 ---
 name: vibe-learning
-description: 打开 Vibe Learning：一个在本机网页里学东西的小程序，问一句，AI 边讲边画一张图讲给你听。用户说「/vibe-learning」「打开 Vibe Learning」「打开学习页」「我想学 X」「用 Vibe Learning 学 X」「Vibe Learning 怎么用」「更新 Vibe Learning」「让 Vibe Learning 能读我电脑上的文件」「Vibe Learning 打不开 / 报错」「卸载 Vibe Learning」时使用。
+description: >-
+  跨平台多 Agent 图解学习页（支持 Windows / macOS / Linux，以及 Claude Code / Antigravity / Codex / Gemini CLI / OpenCode）。
+  当用户说「/vibe-learning」「打开 Vibe Learning」「打开学习页」「用 vibe-learning 学 X」「让 Vibe Learning 能读我电脑上的文件」「关闭学习页」时使用。
 ---
 
-# Vibe Learning
+# Vibe Learning（跨平台 · 多 Agent Skill）
 
-这个 skill 所在的文件夹（上面写的 Base directory，一般是 `~/.claude/skills/vibe-learning`）就是整个程序。学是在浏览器的网页里学，Claude Code 只负责打开、更新、修问题。跟用户说话用中文、用大白话，不讲技术细节，除非他问。
+本工具作为一个纯粹的 **Agent Skill** 运行：由你（当前正在和用户对话的 Agent）拉起本地服务并打开浏览器页面。学习页会**严格跟随你当前的 Agent 与当前模型**，且每个 Agent 的学习记录默认隔离在 `~/.vibe-learning/<agent>/` 下，互不干扰。
 
-下面的命令里，`$VL` 指这个文件夹。
+---
 
-## 打开
+## 启动学习页（必须遵守的规则）
 
-```
-open -a "Vibe Learning"
-```
+1. **明确传入你自己的 `--agent` 标识**：
+   - Claude Code → `--agent claude`
+   - Antigravity (`agy`) → `--agent agy`
+   - OpenAI Codex CLI → `--agent codex`
+   - Google Gemini CLI → `--agent gemini`
+   - OpenCode → `--agent opencode`
 
-它会在后台开好本机服务（`http://127.0.0.1:4178`），再在浏览器里打开首页。找不到这个应用，运行 `node "$VL/setup.mjs"` 重新做图标、打开首页（没有 `node` 命令，就用 `~/.vibe-learning/_node/bin/node`）。
+2. **跟随当前对话的真实模型（严禁编造模型名）**：
+   - 如果你能明确读到当前对话正在使用的**真实模型 ID**（例如来自运行时环境变量、会话配置或明确上下文），在启动命令中传入 `--model <真实模型ID>`（以及可选 `--effort <强度>`）。
+   - 如果拿不到确切的模型 ID，**绝不要猜测或编造**，直接省略 `--model`，让对应 CLI 自动使用其自身当前配置的模型。
+   - 如果用户在同一个 Agent 里换了模型并重新唤醒本 Skill，再次执行启动命令即可：服务检测到模型变化会自动平滑重启并切到新模型。
 
-打开以后，用一两句话告诉他首页在浏览器里开好了。他是第一次用、或者问怎么用，照下面「怎么用」讲给他。
+3. **执行启动命令**（将 `<SKILL_DIR>` 替换为本 `SKILL.md` 所在目录）：
+   ```bash
+   node "<SKILL_DIR>/serve.mjs" --agent <你的agent_id> [--model <真实模型ID>]
+   ```
+   - `serve.mjs` 会自动在后台启动本机服务（默认 `http://127.0.0.1:4178/`）并在 macOS / Windows / Linux 上自动打开浏览器首页。
+   - 如果当前宿主有内置浏览器工具（如 Kettu / IDE 内置浏览器），可在启动时附带 `VIBE_LEARNING_NO_OPEN=1` 再直接用内置浏览器打开 `http://127.0.0.1:4178/`。
 
-## 我想学 X
+4. **如果用户直接说「用 vibe-learning 学 <某主题>」**：
+   - 先用上面的命令拉起服务，确认 `http://127.0.0.1:4178/__vl` 返回 HTTP 200；
+   - 然后向 `POST http://127.0.0.1:4178/api/new`（带头 `Content-Type: application/json` 与 `Origin: http://127.0.0.1:4178`）发送 `{"q":"<用户想学的内容>"}`，拿到 `slug` 后打开 `http://127.0.0.1:4178/<slug>/?ask=<URL编码后的问题>`。
 
-先照「打开」把服务开起来，等 `curl -s --noproxy '*' http://127.0.0.1:4178/__vl` 有回应，再替他开一个项目（`<他的原话>` 照原样放进 JSON）：
+---
 
-```
-curl -s --noproxy '*' -X POST -H 'Content-Type: application/json' -H 'Origin: http://127.0.0.1:4178' -d '{"q":"<他的原话>"}' http://127.0.0.1:4178/api/new
-```
+## 其他常见操作
 
-拿到 `slug` 后运行 `open "http://127.0.0.1:4178/<slug>/?ask=<他的原话，URL 编码>"`，页面会自己开始回答这句话。告诉他回答在浏览器里。
-
-## 怎么用（讲给他听）
-
-- 在首页写一句想学的东西，按回车。AI 一边讲一边画图；有先后的事，图会分几页，点「下一步」往下翻。
-- 哪一段没看懂，用鼠标选中它，点「问 Claude」，问答会挂在旁边；还能在旁边接着追问，或者点开成一整页。
-- 想看看自己懂没懂：鼠标移到回答上，点右上角的复述图标，用自己的话讲一遍，AI 会把他讲的画出来、帮他改对。改好的图能收进首页的「思维模型」。
-- 用的是他自己 Claude Code 的额度，每个回答用 Opus，比平时聊天花得多。学习记录只存在这台电脑的 `~/.vibe-learning/` 里。
-
-## 更新
-
-```
-bash "$VL/install.sh"
-```
-
-会下载最新版、重新做图标、重启服务，学习记录不动。跑完把最后那段「装好了」的话照着告诉他。
-
-## 让它能读电脑上的文件
-
-页面上的 AI 默认只读得到每个学习项目自己的文件夹。他想让它讲自己电脑上的代码、软件、设置时，先用一句话说清：打开以后它能读这台电脑上的所有文件；它也会上网查资料，网页里万一藏着骗 AI 的话，可能被骗去读私人文件。他同意了，在 `~/.vibe-learning/settings.json` 里写 `{"readAnywhere": true}`（文件已经有别的内容就只加这一项），下一次提问起生效。想关掉，删掉这一项。
-
-## 出问题
-
-- **点图标没反应、首页打不开**：运行 `node "$VL/serve.mjs"` 看它说什么；日志在 `~/.vibe-learning/server.log`。端口被占了，告诉他是哪个程序占的。
-- **页面上说「找不到 claude 命令」**：Claude Code 换了位置或者重装过，运行 `node "$VL/setup.mjs"` 重新做图标。
-- **页面上说「没有登录」**：让他在终端运行 `claude`，照提示登录。
-- **页面上说「连不上 Claude」**：先看终端里的 Claude Code 能不能用。他上网要开代理的话，让他打开代理；代理写在 `~/.zshrc` 里的，图标每次打开会自己读到，改过代理要重新点一下图标（服务已经开着的，先运行 `node "$VL/serve.mjs" stop`）。
-- **用量到上限**：等额度恢复再问。
-
-## 卸载
-
-先 `node "$VL/serve.mjs" stop`，再删掉「应用程序」里的 `Vibe Learning.app`、桌面上的「Vibe Learning」快捷方式和 `$VL` 这个文件夹。学习记录在 `~/.vibe-learning/`，要不要删问他。
-
-## 改它
-
-想改页面、回答的样子，或者换成别的 AI，在 `$VL` 里开一个 Claude Code 会话，先读 `AGENTS.md`。
+- **关闭后台服务**：
+  ```bash
+  node "<SKILL_DIR>/serve.mjs" stop
+  ```
+- **允许学习页里的 AI 读取整台电脑的文件**（仅当用户明确提出「让 Vibe Learning 能读我电脑上的文件」时）：
+  1. 先提醒风险：网页里的 AI 会上网查资料，放开全盘只读后存在提示词注入读取本机其他文件的风险（仍不能执行命令，也不能往项目 `files/` 以外写文件）。
+  2. 用户确认后，在对应 Agent 的数据目录 `~/.vibe-learning/<agent>/config.json` 中写入 `{ "readAnywhere": true }`（保留已有字段）。
+- **数据隔离说明**：
+  - 不同 Agent 的学习记录分别保存在 `~/.vibe-learning/<agent>/` 下，彼此独立。

@@ -14,10 +14,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HERE, SLUG, embed, renderTopic, codeRev, listTopics, listModels } from './render.mjs';
-import { ROOT, PORT, saveConfig } from './config.mjs';
-import { startAgent, getActiveAdapterInfo, listAdapters } from './adapters/index.mjs';
+import { parseCliArgs, resolvePort } from './config.mjs';
+import { resolveRuntime, startAgent } from './adapters/index.mjs';
 import { openBrowser, spawnDetached, stopProcess, renameSyncWithRetry, renameAsyncWithRetry } from './platform.mjs';
 
+const CLI = parseCliArgs(process.argv.slice(2));
+const RUNTIME = resolveRuntime({ env: process.env, overrides: CLI });
+const ROOT = RUNTIME.root;
+const PORT = resolvePort({ explicitPort: CLI.port, env: process.env });
 const HOST = '127.0.0.1';
 const BASE = `http://${HOST}:${PORT}`;
 const ALLOWED_HOSTS = [`${HOST}:${PORT}`, `localhost:${PORT}`];
@@ -26,7 +30,7 @@ const SELF = fileURLToPath(import.meta.url);
 const APP = 'vibe-learning';
 // 旧版本的服务也认，好把它换掉
 const OLD_APPS = ['visual-learning'];
-// 服务自己的代码改过，打开时就重启服务
+// 服务自己的代码改过，或启动它的 Agent / 模型 / 数据目录变了，就平滑重启服务
 const CODE_FILES = [
   'serve.mjs', 'render.mjs', 'config.mjs', 'platform.mjs',
   'adapters/index.mjs', 'adapters/common.mjs',
@@ -36,6 +40,13 @@ const CODE_FILES = [
 const CODE = String(Math.max(...CODE_FILES.map((f) => {
   try { return fs.statSync(path.join(HERE, f)).mtimeMs; } catch { return 0; }
 })));
+const RUNTIME_SIG = JSON.stringify({
+  code: CODE,
+  agent: RUNTIME.info.id,
+  model: RUNTIME.info.model,
+  effort: RUNTIME.info.effort,
+  root: ROOT,
+});
 
 const COLS = ['qa'];
 const ID = /^[A-Za-z0-9_-]{1,80}$/;
@@ -45,7 +56,7 @@ const MAX_FILE = 512 * 1024;
 const DEFAULT_LEARNER = '没有特别说明。当他从零学起：讲真概念、真术语，每个术语紧跟一句大白话；图上的字写成完整的话，不用暗号式的缩写。';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const cmd = process.argv[2] ?? '';
+const cmd = CLI.cmd;
 if (cmd === 'run') serve();
 else if (cmd === 'stop') await stop();
 else await open(cmd);
@@ -71,14 +82,22 @@ async function open(slug) {
     console.error(`端口 ${PORT} 被别的程序占用了。可以用环境变量 VIBE_LEARNING_PORT 换一个端口。`);
     process.exit(1);
   }
-  if (st && (st.app !== APP || st.code !== CODE)) {
+  if (st && (st.app !== APP || st.runtime !== RUNTIME_SIG)) {
     await stop(true);
     st = null;
   }
   if (!st) {
     fs.mkdirSync(ROOT, { recursive: true });
     const log = fs.openSync(LOG_FILE, 'a');
-    spawnDetached(process.execPath, [SELF, 'run'], log);
+    const runArgs = [
+      SELF, 'run',
+      '--agent', RUNTIME.info.id,
+      '--home', ROOT,
+      '--port', String(PORT),
+      ...(RUNTIME.info.model ? ['--model', RUNTIME.info.model] : []),
+      ...(RUNTIME.info.effort ? ['--effort', RUNTIME.info.effort] : []),
+    ];
+    spawnDetached(process.execPath, runArgs, log);
     for (let i = 0; i < 50 && !st; i++) {
       await sleep(100);
       st = await status();
@@ -118,8 +137,8 @@ function serve() {
     process.exit(1);
   });
   server.listen(PORT, HOST, () => {
-    const active = getActiveAdapterInfo(ROOT);
-    console.log(`${new Date().toISOString()} Vibe Learning 已启动：${BASE}/（数据目录 ${ROOT}，Agent：${active.label} [${active.id}]）`);
+    const m = RUNTIME.info.model ? `，模型：${RUNTIME.info.model}` : '';
+    console.log(`${new Date().toISOString()} Vibe Learning 已启动：${BASE}/（Agent：${RUNTIME.info.label} [${RUNTIME.info.id}]${m}，数据目录：${ROOT}）`);
   });
 }
 
@@ -132,8 +151,17 @@ async function handle(req, res) {
   }
   const url = new URL(req.url, BASE);
   if (url.pathname === '/__vl') {
-    const active = getActiveAdapterInfo(ROOT);
-    return json(res, 200, { app: APP, pid: process.pid, code: CODE, agent: active.id, agentLabel: active.label, adapters: listAdapters(ROOT) });
+    return json(res, 200, {
+      app: APP,
+      pid: process.pid,
+      code: CODE,
+      runtime: RUNTIME_SIG,
+      agent: RUNTIME.info.id,
+      agentLabel: RUNTIME.info.label,
+      model: RUNTIME.info.model,
+      effort: RUNTIME.info.effort,
+      root: ROOT,
+    });
   }
   // 页面用的几个开源库（Markdown、清理 HTML、公式），放在本机，不从网上取
   if (url.pathname.startsWith('/_vendor/') && req.method === 'GET') return sendVendor(res, url.pathname.slice(9));
@@ -150,8 +178,6 @@ async function handle(req, res) {
   }
   if (parts[0] === 'api') {
     if (req.method === 'GET' && parts[1] === 'home') return json(res, 200, homeData());
-    if (req.method === 'GET' && parts[1] === 'config') return json(res, 200, agentConfigData());
-    if (req.method === 'PUT' && parts[1] === 'config') return updateAgentConfig(req, res);
     if (req.method === 'POST' && parts[1] === 'new') return newTopic(req, res);
     if (req.method === 'DELETE' && parts[1] === 'project') return deleteTopic(res, url.searchParams.get('slug'));
     return json(res, 404, { error: 'not_found' });
@@ -231,25 +257,13 @@ async function handle(req, res) {
   return json(res, 404, { error: 'not_found' });
 }
 
-// 首页：学过的项目、收进来的思维模型、当前 Agent 状态
-const agentConfigData = () => ({ active: getActiveAdapterInfo(ROOT), adapters: listAdapters(ROOT) });
-const homeData = () => ({ topics: listTopics(ROOT), models: listModels(ROOT), page: codeRev(), ...agentConfigData() });
-
-async function updateAgentConfig(req, res) {
-  const body = await readBody(req, res);
-  if (body === undefined) return;
-  const known = new Set(listAdapters(ROOT).map((a) => a.id));
-  const agent = typeof body?.agent === 'string' ? body.agent.trim().toLowerCase() : '';
-  if (agent && !known.has(agent)) return json(res, 400, { error: 'agent' });
-  const model = typeof body?.model === 'string' ? body.model.trim().slice(0, 120) : undefined;
-  const effort = typeof body?.effort === 'string' ? body.effort.trim().toLowerCase().slice(0, 20) : undefined;
-  saveConfig({
-    ...(agent ? { agent } : {}),
-    ...(model !== undefined ? { model } : {}),
-    ...(effort !== undefined ? { effort } : {}),
-  }, ROOT);
-  return json(res, 200, { ok: true, ...agentConfigData() });
-}
+// 首页：学过的项目、收进来的思维模型、当前只读运行环境信息
+const homeData = () => ({
+  topics: listTopics(ROOT),
+  models: listModels(ROOT),
+  page: codeRev(),
+  runtime: { agent: RUNTIME.info.id, label: RUNTIME.info.label, model: RUNTIME.info.model },
+});
 // course：打开的是哪门课的页（没有就是首页）
 function homePage(course) {
   return fs.readFileSync(path.join(HERE, 'home.html'), 'utf8').replace('__HOME_JSON__', () => embed({ ...homeData(), ...(course ? { course } : {}) }));
@@ -495,7 +509,7 @@ async function ask(req, res, dir) {
 // 每个项目正在跑的 AI（开题、回答），删项目时先停掉
 const RUNS = new Map();
 function runAgent(opts) {
-  const run = startAgent({ ...opts, root: ROOT });
+  const run = startAgent({ ...opts, runtime: RUNTIME });
   const set = RUNS.get(opts.cwd) ?? new Set();
   RUNS.set(opts.cwd, set.add(run));
   run.done.then(() => { set.delete(run); if (!set.size && RUNS.get(opts.cwd) === set) RUNS.delete(opts.cwd); });

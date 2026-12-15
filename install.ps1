@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 $Repo = if ($env:VIBE_LEARNING_REPO) { $env:VIBE_LEARNING_REPO } else { 'kyonefq/vibe-learning' }
 $Branch = if ($env:VIBE_LEARNING_BRANCH) { $env:VIBE_LEARNING_BRANCH } else { 'main' }
 $DataDir = if ($env:VIBE_LEARNING_HOME) { $env:VIBE_LEARNING_HOME } else { Join-Path $HOME '.vibe-learning' }
-$InstallDir = if ($env:VIBE_LEARNING_DIR) { $env:VIBE_LEARNING_DIR } else { Join-Path $DataDir 'app' }
+$InstallDir = if ($env:VIBE_LEARNING_DIR) { $env:VIBE_LEARNING_DIR } else { Join-Path $DataDir 'skill' }
 $NodeMajor = 22
 
 function Write-Step($msg) { Write-Host "`n▶ $msg" -ForegroundColor Cyan }
@@ -122,5 +122,5 @@ if (-not $nodeExe) {
 }
 Write-Host "  使用：$nodeExe ($(& $nodeExe -v))"
 
-Write-Step '初始化启动入口'
+Write-Step '挂载 Vibe Learning Skill 到已安装的 Agent'
 & $nodeExe (Join-Path $InstallDir 'setup.mjs')
